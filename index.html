@@ -61,6 +61,11 @@ h1{font-size:clamp(30px,6vw,44px);line-height:1.15;margin:0 0 10px;letter-spacin
   padding:9px 18px;font-weight:600;transition:border-color .15s}
 .pill:hover{border-color:var(--accent)}
 .pill.sel{border-color:var(--accent);background:var(--accent);color:var(--accent-ink)}
+.range-inputs{display:flex;align-items:center;gap:10px;margin-top:14px;flex-wrap:wrap;font-weight:700}
+.range-inputs input{width:92px;padding:10px;border:2px solid var(--line);border-radius:10px;
+  background:var(--bg);color:var(--ink);font:inherit;font-weight:700;text-align:center}
+.range-inputs input:focus{border-color:var(--accent);outline:none}
+.range-count{color:var(--accent)}
 .start{width:100%;margin-top:20px;background:var(--accent);color:var(--accent-ink);border:none;
   border-radius:12px;padding:16px;font-size:18px;font-weight:700;transition:filter .15s}
 .start:hover{filter:brightness(1.08)}
@@ -174,14 +179,44 @@ footer{text-align:center;color:var(--muted);font-size:13px;margin-top:36px}
     </div>
 
     <div class="card">
-      <h2>Сұрақтар саны</h2>
-      <p class="hint">Кездейсоқ таңдалады. «Барлығы» — <span id="stat-all">…</span> сұрақтың бәрі.</p>
-      <div class="pills" id="count-pills">
-        <button class="pill" data-count="25">25</button>
-        <button class="pill sel" data-count="50">50</button>
-        <button class="pill" data-count="100">100</button>
-        <button class="pill" data-count="0">Барлығы</button>
+      <h2>Сұрақтарды таңдау</h2>
+      <div class="modes" style="margin-bottom:14px" role="radiogroup" aria-label="Таңдау тәсілі">
+        <button class="mode sel" data-pick="order" role="radio" aria-checked="true">
+          <b>📋 Ретімен</b>
+          <small>Файлдағы нөмірлер бойынша: 1–100, 101–200 немесе өз диапазоныңыз.</small>
+        </button>
+        <button class="mode" data-pick="random" role="radio" aria-checked="false">
+          <b>🎲 Кездейсоқ</b>
+          <small>Базадан кез келген сұрақтар — рандом тәртіпте.</small>
+        </button>
       </div>
+
+      <div id="pick-order">
+        <div class="pills" id="range-pills">
+          <button class="pill sel" data-from="1" data-to="100">1–100</button>
+          <button class="pill" data-from="101" data-to="200">101–200</button>
+          <button class="pill" data-from="201" data-to="300">201–300</button>
+          <button class="pill" data-from="301" data-to="398">301–398</button>
+        </div>
+        <div class="range-inputs">
+          <label>№&nbsp;<input type="number" id="range-from" value="1" min="1"></label>
+          <span>—</span>
+          <label>№&nbsp;<input type="number" id="range-to" value="100" min="1"></label>
+          <span class="range-count" id="range-count"></span>
+        </div>
+        <p class="hint">Сұрақтар файлдағы ретпен келеді, жауап нұсқалары араластырылады.</p>
+      </div>
+
+      <div id="pick-random" class="hidden">
+        <div class="pills" id="count-pills">
+          <button class="pill" data-count="25">25</button>
+          <button class="pill sel" data-count="50">50</button>
+          <button class="pill" data-count="100">100</button>
+          <button class="pill" data-count="0">Барлығы</button>
+        </div>
+        <p class="hint">Кездейсоқ таңдалады. «Барлығы» — <span id="stat-all">…</span> сұрақтың бәрі.</p>
+      </div>
+
       <button class="start" id="btn-start">Тестті бастау →</button>
       <div class="best" id="best-box"></div>
     </div>
@@ -251,7 +286,7 @@ const shuffle = a => {
 };
 const esc = s => s.replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
-let mode = "practice", wantCount = 50;
+let mode = "practice", wantCount = 50, pickMode = "order", rangeFrom = 1, rangeTo = 100;
 let session = [], idx = 0, answers = [], locked = false, score = 0;
 let timerId = null, deadline = 0, startedAt = 0;
 
@@ -261,9 +296,9 @@ function show(screen) {
 }
 
 /* ---- Home ---- */
-document.querySelectorAll(".mode").forEach(b => b.addEventListener("click", () => {
+document.querySelectorAll("[data-mode]").forEach(b => b.addEventListener("click", () => {
   mode = b.dataset.mode;
-  document.querySelectorAll(".mode").forEach(x => {
+  document.querySelectorAll("[data-mode]").forEach(x => {
     x.classList.toggle("sel", x === b);
     x.setAttribute("aria-checked", x === b ? "true" : "false");
   });
@@ -271,8 +306,35 @@ document.querySelectorAll(".mode").forEach(b => b.addEventListener("click", () =
 $("count-pills").addEventListener("click", e => {
   const b = e.target.closest(".pill"); if (!b) return;
   wantCount = +b.dataset.count;
-  document.querySelectorAll(".pill").forEach(x => x.classList.toggle("sel", x === b));
+  document.querySelectorAll("#count-pills .pill").forEach(x => x.classList.toggle("sel", x === b));
 });
+function updateRangeCount() {
+  const a = Math.max(1, Math.min(rangeFrom || 1, QUESTIONS.length));
+  const b = Math.max(1, Math.min(rangeTo || QUESTIONS.length, QUESTIONS.length));
+  $("range-count").textContent = `${Math.max(a, b) - Math.min(a, b) + 1} сұрақ`;
+}
+document.querySelectorAll("[data-pick]").forEach(b => b.addEventListener("click", () => {
+  pickMode = b.dataset.pick;
+  document.querySelectorAll("[data-pick]").forEach(x => {
+    x.classList.toggle("sel", x === b);
+    x.setAttribute("aria-checked", x === b ? "true" : "false");
+  });
+  $("pick-order").classList.toggle("hidden", pickMode !== "order");
+  $("pick-random").classList.toggle("hidden", pickMode !== "random");
+}));
+$("range-pills").addEventListener("click", e => {
+  const b = e.target.closest(".pill"); if (!b) return;
+  rangeFrom = +b.dataset.from; rangeTo = +b.dataset.to;
+  $("range-from").value = rangeFrom; $("range-to").value = rangeTo;
+  document.querySelectorAll("#range-pills .pill").forEach(x => x.classList.toggle("sel", x === b));
+  updateRangeCount();
+});
+["range-from", "range-to"].forEach(id => $(id).addEventListener("input", () => {
+  rangeFrom = parseInt($("range-from").value, 10);
+  rangeTo = parseInt($("range-to").value, 10);
+  document.querySelectorAll("#range-pills .pill").forEach(x => x.classList.remove("sel"));
+  updateRangeCount();
+}));
 
 function renderBest() {
   const box = $("best-box"); box.innerHTML = "";
@@ -285,17 +347,26 @@ function renderBest() {
 }
 
 /* ---- Quiz ---- */
-function buildSession(source) {
-  const n = (!wantCount || wantCount > source.length) ? source.length : wantCount;
-  return shuffle(source.slice()).slice(0, n).map(q => ({
+function makeItem(q) {
+  return {
     q: q.q,
     topic: q.topic || "Жалпы сұрақтар",
     opts: shuffle(q.opts.map((t, i) => ({ t, ok: i === q.correct }))),
-  }));
+  };
+}
+function buildSession(source) {
+  const n = (!wantCount || wantCount > source.length) ? source.length : wantCount;
+  return shuffle(source.slice()).slice(0, n).map(makeItem);
+}
+function buildOrderedSession() {
+  let a = Math.max(1, Math.min(rangeFrom || 1, QUESTIONS.length));
+  let b = Math.max(1, Math.min(rangeTo || QUESTIONS.length, QUESTIONS.length));
+  if (a > b) [a, b] = [b, a];
+  return QUESTIONS.slice(a - 1, b).map(makeItem);
 }
 function start(customSession) {
   stopTimer();
-  session = customSession || buildSession(QUESTIONS);
+  session = customSession || (pickMode === "order" ? buildOrderedSession() : buildSession(QUESTIONS));
   answers = session.map(() => null);
   idx = 0; score = 0; startedAt = Date.now();
   $("timer").classList.toggle("hidden", mode !== "exam");
@@ -490,6 +561,8 @@ $("btn-retry-wrong").addEventListener("click", () => {
 $("stat-total").textContent = QUESTIONS.length;
 $("stat-all").textContent = QUESTIONS.length;
 $("foot-total").textContent = QUESTIONS.length;
+["range-from", "range-to"].forEach(id => $(id).max = QUESTIONS.length);
+updateRangeCount();
 renderBest();
 </script>
 </body>
